@@ -1,5 +1,6 @@
 -- Controle Financeiro Integrado: agentes (WhatsApp e CFO)
--- Rode este arquivo uma vez no SQL Editor do Supabase, depois do schema.sql.
+-- Rode no SQL Editor do Supabase, depois do schema.sql e antes do cfi-acesso.sql.
+-- Pode rodar de novo sem problema: nada é apagado nem duplicado.
 --
 -- As funções dos agentes rodam no servidor do Supabase (Edge Functions) com a
 -- chave de serviço, que ignora as regras abaixo. Por isso, as tabelas usadas só
@@ -7,13 +8,13 @@
 
 -- De onde veio cada lançamento.
 alter table public.entries
-  add column origem text not null default 'site' check (origem in ('site', 'whatsapp'));
+  add column if not exists origem text not null default 'site' check (origem in ('site', 'whatsapp'));
 
 -- ---------- WhatsApp ----------
 
 -- Número de WhatsApp de cada pessoa. O perfil é para onde vão os lançamentos
 -- quando a mensagem não diz outro (casa ou empresa).
-create table public.whatsapp_vinculos (
+create table if not exists public.whatsapp_vinculos (
   phone        text primary key check (phone ~ '^[0-9]{8,15}$'),
   workspace_id uuid not null references public.workspaces (id) on delete cascade,
   user_id      uuid not null unique references auth.users (id) on delete cascade,
@@ -22,7 +23,7 @@ create table public.whatsapp_vinculos (
 );
 
 -- Código temporário que a pessoa gera no site e envia ao WhatsApp para vincular o número.
-create table public.whatsapp_codigos (
+create table if not exists public.whatsapp_codigos (
   codigo       text primary key,
   workspace_id uuid not null references public.workspaces (id) on delete cascade,
   user_id      uuid not null unique references auth.users (id) on delete cascade,
@@ -32,7 +33,7 @@ create table public.whatsapp_codigos (
 
 -- Cada mensagem recebida, para não lançar duas vezes quando a Meta reenviar o
 -- aviso e para saber o que apagar no "desfazer".
-create table public.whatsapp_mensagens (
+create table if not exists public.whatsapp_mensagens (
   message_id   text primary key,
   phone        text not null,
   workspace_id uuid references public.workspaces (id) on delete cascade,
@@ -40,11 +41,11 @@ create table public.whatsapp_mensagens (
   status       text not null default 'recebida',
   created_at   timestamptz not null default now()
 );
-create index whatsapp_mensagens_phone on public.whatsapp_mensagens (phone, created_at desc);
+create index if not exists whatsapp_mensagens_phone on public.whatsapp_mensagens (phone, created_at desc);
 
 -- ---------- CFO ----------
 
-create table public.cfo_mensagens (
+create table if not exists public.cfo_mensagens (
   id           uuid primary key default gen_random_uuid(),
   workspace_id uuid not null references public.workspaces (id) on delete cascade,
   user_id      uuid references auth.users (id) on delete set null,
@@ -52,7 +53,7 @@ create table public.cfo_mensagens (
   texto        text not null check (char_length(texto) between 1 and 20000),
   created_at   timestamptz not null default now()
 );
-create index cfo_mensagens_ws on public.cfo_mensagens (workspace_id, created_at);
+create index if not exists cfo_mensagens_ws on public.cfo_mensagens (workspace_id, created_at);
 
 -- ---------- Regras de acesso ----------
 
@@ -62,12 +63,15 @@ alter table public.whatsapp_mensagens enable row level security;
 alter table public.cfo_mensagens      enable row level security;
 
 -- O site vê os números vinculados do espaço e pode desvincular só o próprio.
+drop policy if exists vinculos_read on public.whatsapp_vinculos;
 create policy vinculos_read on public.whatsapp_vinculos
   for select to authenticated using (public.is_member(workspace_id));
+drop policy if exists vinculos_delete on public.whatsapp_vinculos;
 create policy vinculos_delete on public.whatsapp_vinculos
   for delete to authenticated using (user_id = auth.uid());
 
 -- A conversa com o CFO é do espaço: as duas contas leem.
+drop policy if exists cfo_read on public.cfo_mensagens;
 create policy cfo_read on public.cfo_mensagens
   for select to authenticated using (public.is_member(workspace_id));
 
@@ -86,7 +90,7 @@ grant select on public.workspaces, public.targets to service_role;
 -- ---------- Funções chamadas pelo site ----------
 
 -- Gera o código de vínculo: 8 caracteres aleatórios, válido por 15 minutos.
-create function public.gerar_codigo_whatsapp(p_profile text) returns text
+create or replace function public.gerar_codigo_whatsapp(p_profile text) returns text
 language plpgsql security definer set search_path = '' as $$
 declare
   v_ws     uuid;
@@ -102,7 +106,7 @@ begin
 end $$;
 
 -- Começa uma conversa nova com o CFO (apaga a anterior do espaço).
-create function public.limpar_cfo(p_ws uuid) returns void
+create or replace function public.limpar_cfo(p_ws uuid) returns void
 language plpgsql security definer set search_path = '' as $$
 begin
   if not public.is_member(p_ws) then raise exception 'nao_autorizado'; end if;
@@ -113,4 +117,11 @@ revoke all on function public.gerar_codigo_whatsapp(text), public.limpar_cfo(uui
 grant execute on function public.gerar_codigo_whatsapp(text), public.limpar_cfo(uuid) to authenticated;
 
 -- O site acompanha em tempo real a conversa do CFO e os números vinculados.
-alter publication supabase_realtime add table public.cfo_mensagens, public.whatsapp_vinculos;
+do $$ begin
+  alter publication supabase_realtime add table public.cfo_mensagens;
+exception when duplicate_object then null;
+end $$;
+do $$ begin
+  alter publication supabase_realtime add table public.whatsapp_vinculos;
+exception when duplicate_object then null;
+end $$;

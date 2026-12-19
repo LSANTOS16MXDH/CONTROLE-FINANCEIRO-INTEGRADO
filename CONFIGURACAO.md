@@ -6,9 +6,17 @@ O site é estático e fica na Vercel. O login e os dados ficam no Supabase, que 
 
 1. Crie uma conta em [supabase.com](https://supabase.com) e clique em **New project**.
 2. Escolha a região **South America (São Paulo)** e guarde a senha do banco.
-3. Abra **SQL Editor > New query**, cole todo o conteúdo de [`supabase/schema.sql`](supabase/schema.sql) e clique em **Run**.
-4. Em uma nova consulta, rode do mesmo jeito o [`supabase/cfi-acesso.sql`](supabase/cfi-acesso.sql). Ele guarda os nomes de cada CFI e cria os pedidos de entrada do(a) parceiro(a). Pode rodar de novo sem problema.
-   Depois, rode também o [`supabase/panorama.sql`](supabase/panorama.sql), que ativa o Panorama de contas (contas fixas, cartões e faturas). Também pode rodar de novo.
+3. Abra **SQL Editor > New query** e rode os arquivos abaixo, **um por vez e nesta ordem** (cole todo o conteúdo e clique em **Run**):
+
+   | Ordem | Arquivo | O que faz |
+   |---|---|---|
+   | 1 | [`supabase/schema.sql`](supabase/schema.sql) | Tabelas, regras de acesso e tempo real. **Só na primeira vez** (não pode rodar de novo). |
+   | 2 | [`supabase/agentes.sql`](supabase/agentes.sql) | WhatsApp e CFO. Pode rodar de novo. |
+   | 3 | [`supabase/cfi-acesso.sql`](supabase/cfi-acesso.sql) | Nomes de cada CFI e pedidos de entrada do(a) parceiro(a). Pode rodar de novo. |
+   | 4 | [`supabase/panorama.sql`](supabase/panorama.sql) | Panorama de contas (contas fixas, cartões e faturas) e o "Apagar todos os meus dados". Pode rodar de novo. |
+
+   Sempre que um desses arquivos mudar, rode de novo só ele e os que vêm depois dele na tabela (nunca o `schema.sql`).
+4. Só para quem já tinha um CFI antigo (com as áreas "luiz" e "cleide"): rode uma vez o `privado/migrar-meu-cfi.sql`, depois do passo 3.
 5. Cada compra libera um e-mail do Google para criar um CFI (use letras minúsculas):
 
    ```sql
@@ -96,7 +104,7 @@ Os dois agentes usam o **Google Gemini** (Google AI Studio) e rodam em funções
 
 ### 7.1 Banco de dados
 
-No **SQL Editor** do Supabase, cole todo o conteúdo de [`supabase/agentes.sql`](supabase/agentes.sql) e clique em **Run**. Rode o `cfi-acesso.sql` (passo 1.4) depois dele, se ainda não rodou. Até lá, a tela **Agentes** do site mostra um aviso, e o resto do site funciona normalmente.
+As tabelas dos agentes são criadas pelo `agentes.sql`, que já faz parte da ordem do passo 1.3. Se ele ainda não rodou, a tela **Agentes** do site mostra um aviso, e o resto do site funciona normalmente.
 
 ### 7.2 Publicar as funções
 
@@ -108,6 +116,12 @@ npx supabase@2.122.0 link --project-ref hrkslzykntlfepclclcu
 npx supabase@2.122.0 secrets set GEMINI_API_KEY=SUA_CHAVE_DO_AI_STUDIO
 npx supabase@2.122.0 functions deploy cfo --use-api
 npx supabase@2.122.0 functions deploy whatsapp --use-api
+```
+
+Se o site não estiver em `https://controle-financeiro-integrado.vercel.app`, informe o endereço certo (pode ser mais de um, separados por vírgula). Sem isso, o navegador bloqueia o chat do CFO:
+
+```bash
+npx supabase@2.122.0 secrets set SITE_ORIGENS=https://SEU-ENDERECO.vercel.app
 ```
 
 Com isso, o **CFO** já funciona na tela **Agentes**. Os modelos podem ser trocados pelos segredos `GEMINI_MODELO` (padrão `gemini-3.8-flash`) e `GEMINI_MODELO_RESERVA` (padrão `gemini-3.5-flash-lite`, usado quando o principal está sobrecarregado ou sem cota).

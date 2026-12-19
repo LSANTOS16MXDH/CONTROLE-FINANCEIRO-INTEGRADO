@@ -245,7 +245,8 @@ do $$ begin
 exception when duplicate_object then null;
 end $$;
 
--- "Apagar todos os meus dados" também apaga contas fixas, cartões e faturas.
+-- "Apagar todos os meus dados" também apaga contas fixas, cartões, faturas,
+-- a conversa com o CFO e o histórico de mensagens do WhatsApp.
 create or replace function public.apagar_dados(p_ws uuid) returns void
 language plpgsql security definer set search_path = '' as $$
 begin
@@ -261,4 +262,12 @@ begin
   delete from public.contas_fixas where workspace_id = p_ws;
   delete from public.faturas where workspace_id = p_ws;
   delete from public.cartoes where workspace_id = p_ws;
+  -- Conversa com o CFO e histórico do WhatsApp também têm valores e comprovantes.
+  -- Os números vinculados continuam: são configuração, não dados financeiros.
+  if to_regclass('public.cfo_mensagens') is not null then
+    delete from public.cfo_mensagens where workspace_id = p_ws;
+  end if;
+  if to_regclass('public.whatsapp_mensagens') is not null then
+    delete from public.whatsapp_mensagens where workspace_id = p_ws;
+  end if;
 end $$;
