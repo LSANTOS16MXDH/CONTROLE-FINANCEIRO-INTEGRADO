@@ -1,0 +1,25 @@
+# O plano gratuito do Supabase pausa o projeto depois de 7 dias sem uso, e aí o
+# site para de funcionar (login, dados e agentes). Esta tarefa faz uma consulta
+# leve ao banco duas vezes por semana para ele continuar ativo.
+# Usa só a chave "publishable", que já é pública em assets/config.js; as regras
+# do banco não devolvem nenhum dado para ela.
+name: Manter o Supabase ativo
+
+on:
+  schedule:
+    - cron: '17 12 * * 1,4' # segunda e quinta, 9h17 em Brasília
+  workflow_dispatch: # permite rodar à mão na aba Actions do GitHub
+
+jobs:
+  consultar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Consultar o banco
+        run: |
+          URL=$(grep -oE "SUPABASE_URL: '[^']+'" assets/config.js | cut -d"'" -f2)
+          CHAVE=$(grep -oE "SUPABASE_ANON_KEY: '[^']+'" assets/config.js | cut -d"'" -f2)
+          STATUS=$(curl -s -o /dev/null -w '%{http_code}' "$URL/rest/v1/workspaces?select=id&limit=1" \
+            -H "apikey: $CHAVE" -H "Authorization: Bearer $CHAVE")
+          echo "Resposta do Supabase: $STATUS"
+          test "$STATUS" -lt 500
